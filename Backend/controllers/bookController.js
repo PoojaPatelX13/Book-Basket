@@ -1,12 +1,15 @@
 
 import Book from "../models/Book.js";
 
-// Fetch books from Google Books and Open Library
+// ========================================
+// FETCH BOOKS FROM GOOGLE BOOKS AND OPEN LIBRARY
+// ========================================
+
 const fetchBooksFromSources = async (query) => {
   let googleBooks = [];
   let openLibraryBooks = [];
 
-  // 1. Google Books API - Maximum 30 books
+  // 1. Google Books API
   try {
     const googleURL =
       `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=30`;
@@ -44,7 +47,7 @@ const fetchBooksFromSources = async (query) => {
     console.log("Google Books error:", error.message);
   }
 
-  // 2. Open Library API - Maximum 30 books
+  // 2. Open Library API
   try {
     const openLibraryURL =
       `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=30`;
@@ -117,7 +120,10 @@ const fetchBooksFromSources = async (query) => {
 };
 
 
-// Get all books from MongoDB
+// ========================================
+// GET ALL BOOKS FROM MONGODB
+// ========================================
+
 export const getAllBooks = async (req, res) => {
   try {
     const books = await Book.find().sort({ createdAt: -1 });
@@ -136,7 +142,10 @@ export const getAllBooks = async (req, res) => {
 };
 
 
-// Search books by title or author
+// ========================================
+// SEARCH BOOKS
+// ========================================
+
 export const searchBooks = async (req, res) => {
   try {
     const query = req.query.q;
@@ -175,7 +184,10 @@ export const searchBooks = async (req, res) => {
 };
 
 
-// Get popular books for Explore Books page
+// ========================================
+// GET FEATURED BOOKS
+// ========================================
+
 export const getFeaturedBooks = async (req, res) => {
   try {
     const result = await fetchBooksFromSources(
@@ -198,7 +210,10 @@ export const getFeaturedBooks = async (req, res) => {
 };
 
 
-// Get books by category
+// ========================================
+// GET BOOKS BY CATEGORY
+// ========================================
+
 export const getBooksByCategory = async (req, res) => {
   try {
     const category = req.params.category;
@@ -229,7 +244,10 @@ export const getBooksByCategory = async (req, res) => {
 };
 
 
-// Add a new book
+// ========================================
+// ADD A NEW BOOK
+// ========================================
+
 export const addBook = async (req, res) => {
   try {
     const book = await Book.create(req.body);
@@ -248,7 +266,10 @@ export const addBook = async (req, res) => {
 };
 
 
-// Get a book by MongoDB ID
+// ========================================
+// GET BOOK BY MONGODB ID
+// ========================================
+
 export const getBookById = async (req, res) => {
   try {
     const book = await Book.findById(req.params.id);
@@ -273,7 +294,114 @@ export const getBookById = async (req, res) => {
 };
 
 
-// Update a book
+// ========================================
+// GET FULL DETAILS FROM EXTERNAL APIs
+// ========================================
+
+export const getExternalBookDetails = async (req, res) => {
+  try {
+    const { source, id } = req.query;
+
+    if (!source || !id) {
+      return res.status(400).json({
+        success: false,
+        message: "Book source and ID are required.",
+      });
+    }
+
+    let bookDetails;
+
+    // Google Books
+    if (source === "Google Books") {
+      const response = await fetch(
+        `https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(id)}`
+      );
+
+      if (!response.ok) {
+        return res.status(response.status).json({
+          success: false,
+          message: "Unable to fetch Google Books details.",
+        });
+      }
+
+      const data = await response.json();
+      const info = data.volumeInfo || {};
+
+      bookDetails = {
+        title: info.title || "",
+        authors: info.authors || ["Unknown Author"],
+        description: info.description || "",
+        coverImage:
+          info.imageLinks?.thumbnail?.replace("http://", "https://") || "",
+        publisher: info.publisher || "",
+        publishedDate: info.publishedDate || "",
+        categories: info.categories || [],
+      };
+    }
+
+    // Open Library
+    else if (source === "Open Library") {
+      const key = id.startsWith("/")
+        ? id
+        : `/works/${id}`;
+
+      const response = await fetch(
+        `https://openlibrary.org${key}.json`
+      );
+
+      if (!response.ok) {
+        return res.status(response.status).json({
+          success: false,
+          message: "Unable to fetch Open Library details.",
+        });
+      }
+
+      const data = await response.json();
+
+      bookDetails = {
+        title: data.title || "",
+        authors: ["Unknown Author"],
+        description:
+          typeof data.description === "string"
+            ? data.description
+            : data.description?.value || "",
+        coverImage: data.covers?.[0]
+          ? `https://covers.openlibrary.org/b/id/${data.covers[0]}-L.jpg`
+          : "",
+        publisher: "",
+        publishedDate: "",
+        categories: data.subjects || [],
+      };
+    }
+
+    // Unsupported source
+    else {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported book source.",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      book: bookDetails,
+    });
+
+  } catch (error) {
+    console.error("External book details error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to fetch complete book details.",
+    });
+  }
+};
+
+
+// ========================================
+// UPDATE BOOK
+// ========================================
+
 export const updateBook = async (req, res) => {
   try {
     const book = await Book.findByIdAndUpdate(
@@ -303,7 +431,10 @@ export const updateBook = async (req, res) => {
 };
 
 
-// Delete a book
+// ========================================
+// DELETE BOOK
+// ========================================
+
 export const deleteBook = async (req, res) => {
   try {
     const book = await Book.findByIdAndDelete(req.params.id);

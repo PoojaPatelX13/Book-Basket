@@ -18,6 +18,11 @@ const normalizeBook = (data, fallbackId) => {
   const details = data?.book || data || {};
   const volumeInfo = details.volumeInfo || {};
 
+  const description =
+    details.description ||
+    volumeInfo.description ||
+    "";
+
   return {
     id: String(
       details.id ||
@@ -35,9 +40,9 @@ const normalizeBook = (data, fallbackId) => {
       ["Unknown Author"],
 
     description:
-      details.description ||
-      volumeInfo.description ||
-      "",
+      typeof description === "string"
+        ? description
+        : description?.value || "",
 
     coverImage:
       details.coverImage ||
@@ -61,6 +66,10 @@ const normalizeBook = (data, fallbackId) => {
       details.category ||
       volumeInfo.categories ||
       [],
+
+    source: details.source || "",
+    googleBooksId: details.googleBooksId || "",
+    openLibraryId: details.openLibraryId || "",
   };
 };
 
@@ -69,52 +78,138 @@ const BookDetails = () => {
   const location = useLocation();
   const { id } = useParams();
 
-  const [book, setBook] = useState(
-    location.state?.book
-      ? normalizeBook(location.state.book, id)
-      : null
-  );
+  const initialBook = location.state?.book
+    ? normalizeBook(location.state.book, id)
+    : null;
 
-  const [loading, setLoading] = useState(!location.state?.book);
+  const [book, setBook] = useState(initialBook);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
   const [isFavourite, setIsFavourite] = useState(false);
 
-  // Fetch book details
+  // Fetch complete book details
   useEffect(() => {
+    let isActive = true;
+
     const fetchBookDetails = async () => {
-      if (location.state?.book) {
-        setBook(normalizeBook(location.state.book, id));
-        setLoading(false);
-        return;
-      }
+      const currentBook = location.state?.book
+        ? normalizeBook(location.state.book, id)
+        : null;
+
+      setBook(currentBook);
+      setError("");
+      setLoading(true);
 
       try {
-        setLoading(true);
-        setError("");
+        let normalizedBook;
 
-        const response = await api.get(`/books/${id}`);
+        // Fetch complete details from external APIs
+        if (currentBook?.source) {
+          let externalId = "";
 
-        const normalizedBook = normalizeBook(
-          response.data.book || response.data,
-          id
-        );
+          if (currentBook.source === "Google Books") {
+            externalId =
+              currentBook.googleBooksId || currentBook.id;
+          } else if (currentBook.source === "Open Library") {
+            externalId =
+              currentBook.openLibraryId || currentBook.id;
+          }
 
-        setBook(normalizedBook);
+          if (externalId) {
+            const response = await api.get(
+              "/books/external-details",
+              {
+                params: {
+                  source: currentBook.source,
+                  id: externalId,
+                },
+              }
+            );
+
+            const fetchedBook = normalizeBook(
+              response.data.book,
+              id
+            );
+
+            normalizedBook = {
+              ...currentBook,
+              ...fetchedBook,
+
+              // Preserve original book ID and API information
+              id: currentBook.id,
+              source: currentBook.source,
+              googleBooksId: currentBook.googleBooksId,
+              openLibraryId: currentBook.openLibraryId,
+
+              // Keep existing information if API has no value
+              authors:
+                fetchedBook.authors?.[0] === "Unknown Author"
+                  ? currentBook.authors
+                  : fetchedBook.authors,
+
+              description:
+                fetchedBook.description ||
+                currentBook.description,
+
+              coverImage:
+                fetchedBook.coverImage ||
+                currentBook.coverImage,
+
+              publisher:
+                fetchedBook.publisher ||
+                currentBook.publisher,
+
+              publishedDate:
+                fetchedBook.publishedDate ||
+                currentBook.publishedDate,
+
+              categories:
+                fetchedBook.categories?.length
+                  ? fetchedBook.categories
+                  : currentBook.categories,
+            };
+          } else {
+            normalizedBook = currentBook;
+          }
+        } else {
+          // Fetch saved MongoDB book
+          const response = await api.get(`/books/${id}`);
+
+          normalizedBook = normalizeBook(
+            response.data.book || response.data,
+            id
+          );
+        }
+
+        if (isActive) {
+          setBook(normalizedBook);
+        }
       } catch (err) {
         console.error("Fetch book error:", err);
 
-        setError(
-          err.response?.data?.message ||
-          "Unable to load book details."
-        );
+        if (isActive) {
+          // Retain initial search data if external fetch fails
+          if (!currentBook) {
+            setError(
+              err.response?.data?.message ||
+              "Unable to load book details."
+            );
+          }
+        }
       } finally {
-        setLoading(false);
+        if (isActive) {
+          setLoading(false);
+        }
       }
     };
 
     fetchBookDetails();
+
+    return () => {
+      isActive = false;
+    };
   }, [id, location.state]);
 
   // Add book to library
@@ -275,9 +370,8 @@ const BookDetails = () => {
             </button>
 
             <button
-              className={`book-favourite-btn ${
-                isFavourite ? "active" : ""
-              }`}
+              className={`book-favourite-btn ${isFavourite ? "active" : ""
+                }`}
               onClick={() => setIsFavourite(!isFavourite)}
               aria-label="Toggle favourite"
             >

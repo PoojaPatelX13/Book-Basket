@@ -8,6 +8,7 @@ import {
   getBooksByCategory,
   addBook,
   getBookById,
+  getExternalBookDetails,
   updateBook,
   deleteBook
 } from "../controllers/bookController.js";
@@ -27,6 +28,9 @@ router.get("/category/:category", getBooksByCategory);
 
 // Search books by title or author
 router.get("/search", searchBooks);
+
+// Get complete details from external APIs
+router.get("/external-details", getExternalBookDetails);
 
 // Add a new book
 router.post("/", addBook);
