@@ -13,7 +13,10 @@ import {
 import api from "../services/api";
 import "./BookDetails.css";
 
-// Normalize book data
+// ========================================
+// NORMALIZE BOOK DATA
+// ========================================
+
 const normalizeBook = (data, fallbackId) => {
   const details = data?.book || data || {};
   const volumeInfo = details.volumeInfo || {};
@@ -22,6 +25,22 @@ const normalizeBook = (data, fallbackId) => {
     details.description ||
     volumeInfo.description ||
     "";
+
+  const coverCandidates = [
+    ...(details.coverCandidates || []),
+    details.coverImage,
+    details.image,
+    details.imageLinks?.extraLarge,
+    details.imageLinks?.large,
+    details.imageLinks?.thumbnail,
+    volumeInfo.imageLinks?.extraLarge,
+    volumeInfo.imageLinks?.large,
+    volumeInfo.imageLinks?.medium,
+    volumeInfo.imageLinks?.thumbnail,
+    volumeInfo.imageLinks?.smallThumbnail,
+  ]
+    .filter(Boolean)
+    .map((image) => image.replace("http://", "https://"));
 
   return {
     id: String(
@@ -44,12 +63,9 @@ const normalizeBook = (data, fallbackId) => {
         ? description
         : description?.value || "",
 
-    coverImage:
-      details.coverImage ||
-      details.image ||
-      details.imageLinks?.thumbnail ||
-      volumeInfo.imageLinks?.thumbnail ||
-      "",
+    coverImage: coverCandidates[0] || "",
+
+    coverCandidates: [...new Set(coverCandidates)],
 
     publisher:
       details.publisher ||
@@ -73,6 +89,10 @@ const normalizeBook = (data, fallbackId) => {
   };
 };
 
+// ========================================
+// BOOK DETAILS COMPONENT
+// ========================================
+
 const BookDetails = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -89,7 +109,10 @@ const BookDetails = () => {
   const [adding, setAdding] = useState(false);
   const [isFavourite, setIsFavourite] = useState(false);
 
-  // Fetch complete book details
+  // ========================================
+  // FETCH COMPLETE BOOK DETAILS
+  // ========================================
+
   useEffect(() => {
     let isActive = true;
 
@@ -105,7 +128,6 @@ const BookDetails = () => {
       try {
         let normalizedBook;
 
-        // Fetch complete details from external APIs
         if (currentBook?.source) {
           let externalId = "";
 
@@ -133,17 +155,20 @@ const BookDetails = () => {
               id
             );
 
+            const mergedCoverCandidates = [
+              ...(currentBook.coverCandidates || []),
+              ...(fetchedBook.coverCandidates || []),
+            ];
+
             normalizedBook = {
               ...currentBook,
               ...fetchedBook,
 
-              // Preserve original book ID and API information
               id: currentBook.id,
               source: currentBook.source,
               googleBooksId: currentBook.googleBooksId,
               openLibraryId: currentBook.openLibraryId,
 
-              // Keep existing information if API has no value
               authors:
                 fetchedBook.authors?.[0] === "Unknown Author"
                   ? currentBook.authors
@@ -156,6 +181,10 @@ const BookDetails = () => {
               coverImage:
                 fetchedBook.coverImage ||
                 currentBook.coverImage,
+
+              coverCandidates: [
+                ...new Set(mergedCoverCandidates),
+              ],
 
               publisher:
                 fetchedBook.publisher ||
@@ -174,7 +203,6 @@ const BookDetails = () => {
             normalizedBook = currentBook;
           }
         } else {
-          // Fetch saved MongoDB book
           const response = await api.get(`/books/${id}`);
 
           normalizedBook = normalizeBook(
@@ -189,14 +217,11 @@ const BookDetails = () => {
       } catch (err) {
         console.error("Fetch book error:", err);
 
-        if (isActive) {
-          // Retain initial search data if external fetch fails
-          if (!currentBook) {
-            setError(
-              err.response?.data?.message ||
-              "Unable to load book details."
-            );
-          }
+        if (isActive && !currentBook) {
+          setError(
+            err.response?.data?.message ||
+            "Unable to load book details."
+          );
         }
       } finally {
         if (isActive) {
@@ -212,7 +237,33 @@ const BookDetails = () => {
     };
   }, [id, location.state]);
 
-  // Add book to library
+  // ========================================
+  // TRY NEXT AVAILABLE COVER
+  // ========================================
+
+  const handleCoverError = (event) => {
+    const image = event.currentTarget;
+    const candidates = book?.coverCandidates || [];
+
+    const currentIndex = Number(
+      image.dataset.coverIndex || 0
+    );
+
+    const nextIndex = currentIndex + 1;
+
+    if (nextIndex < candidates.length) {
+      image.dataset.coverIndex = String(nextIndex);
+      image.src = candidates[nextIndex];
+    } else {
+      image.onerror = null;
+      image.src = "/placeholder-book.png";
+    }
+  };
+
+  // ========================================
+  // ADD BOOK TO LIBRARY
+  // ========================================
+
   const handleAddToLibrary = async () => {
     if (!book) return;
 
@@ -259,7 +310,10 @@ const BookDetails = () => {
     }
   };
 
-  // Loading screen
+  // ========================================
+  // LOADING SCREEN
+  // ========================================
+
   if (loading) {
     return (
       <div className="book-details-status">
@@ -269,12 +323,18 @@ const BookDetails = () => {
     );
   }
 
-  // Error screen
+  // ========================================
+  // ERROR SCREEN
+  // ========================================
+
   if (error || !book) {
     return (
       <div className="book-details-status">
         <h2>Book not found</h2>
-        <p>{error || "The requested book could not be found."}</p>
+
+        <p>
+          {error || "The requested book could not be found."}
+        </p>
 
         <button onClick={() => navigate("/explore")}>
           <ArrowLeft size={17} />
@@ -284,6 +344,10 @@ const BookDetails = () => {
     );
   }
 
+  // ========================================
+  // BOOK INFORMATION
+  // ========================================
+
   const authors = Array.isArray(book.authors)
     ? book.authors.join(", ")
     : book.authors || "Unknown Author";
@@ -291,6 +355,10 @@ const BookDetails = () => {
   const categories = Array.isArray(book.categories)
     ? book.categories.join(", ")
     : book.categories || "Not specified";
+
+  // ========================================
+  // BOOK DETAILS UI
+  // ========================================
 
   return (
     <div className="book-details-page">
@@ -307,12 +375,13 @@ const BookDetails = () => {
 
         <div className="book-details-cover">
           <img
-            src={book.coverImage || "/placeholder-book.png"}
+            src={
+              book.coverCandidates?.[0] ||
+              "/placeholder-book.png"
+            }
+            data-cover-index="0"
             alt={book.title}
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.src = "/placeholder-book.png";
-            }}
+            onError={handleCoverError}
           />
         </div>
 
